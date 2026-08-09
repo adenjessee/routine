@@ -2,16 +2,23 @@ import "./styles.css";
 import { supabase } from "./lib/supabase.js";
 import { todayKey } from "./lib/dates.js";
 import { emptyEntry, getEntryForDate, getProfile } from "./lib/entries.js";
+import { listSessionsForDate } from "./lib/sessions.js";
+import { withDefaults } from "./lib/settings.js";
+import { setSoundEnabled } from "./lib/sound.js";
 import { renderAuth } from "./views/auth.js";
 import { renderRoutine } from "./views/routine.js";
 import { renderJournal } from "./views/journal.js";
+import { renderProgress } from "./views/progress.js";
+import { renderSettings } from "./views/settings.js";
 
 const app = document.getElementById("app");
 
-/** @type {'auth' | 'today' | 'journal'} */
+/** @type {'auth' | 'today' | 'journal' | 'progress' | 'settings'} */
 let screen = "auth";
 let profile = null;
+let settings = withDefaults();
 let todayEntry = null;
+let todaySessions = [];
 let routineCtl = null;
 
 async function refreshSession() {
@@ -33,8 +40,15 @@ async function refreshSession() {
     return;
   }
 
-  todayEntry =
-    (await getEntryForDate(profile.id, todayKey())) || emptyEntry(todayKey());
+  settings = withDefaults(profile.settings);
+  setSoundEnabled(settings.soundOn);
+
+  [todayEntry, todaySessions] = await Promise.all([
+    getEntryForDate(profile.id, todayKey()).then(
+      (entry) => entry || emptyEntry(todayKey())
+    ),
+    listSessionsForDate(profile.id, todayKey()),
+  ]);
 
   if (screen === "auth") screen = "today";
 }
@@ -51,11 +65,21 @@ function showBoot(message = "Opening your practice…") {
   `;
 }
 
+async function refreshToday() {
+  [todayEntry, todaySessions] = await Promise.all([
+    getEntryForDate(profile.id, todayKey()).then(
+      (entry) => entry || emptyEntry(todayKey())
+    ),
+    listSessionsForDate(profile.id, todayKey()),
+  ]);
+}
+
 async function paint() {
   routineCtl?.destroy?.();
   routineCtl = null;
 
-  if (screen === "auth") {
+  if (screen === "auth" || !profile) {
+    screen = "auth";
     renderAuth(app, {
       onAuthed: async () => {
         showBoot("Welcome back…");
@@ -67,68 +91,70 @@ async function paint() {
     return;
   }
 
-  if (!profile) {
-    screen = "auth";
-    await paint();
-    return;
-  }
-
   if (screen === "journal") {
     renderJournal(app, {
       profile,
       onBackToday: async () => {
-        todayEntry =
-          (await getEntryForDate(profile.id, todayKey())) || emptyEntry(todayKey());
+        await refreshToday();
         screen = "today";
         await paint();
       },
     });
-  } else {
-    routineCtl = renderRoutine(app, {
+    return;
+  }
+
+  if (screen === "progress") {
+    renderProgress(app, { profile });
+    return;
+  }
+
+  if (screen === "settings") {
+    renderSettings(app, {
       profile,
-      entry: todayEntry,
-      onEntryChange: (entry) => {
-        todayEntry = entry;
+      settings,
+      onSettingsChange: (next) => {
+        settings = next;
       },
-      onOpenJournal: () => {
-        screen = "journal";
-        paint();
+      onSignOut: async () => {
+        showBoot("Signing out…");
+        await supabase.auth.signOut();
+        profile = null;
+        todayEntry = null;
+        screen = "auth";
+        await paint();
       },
     });
+    return;
   }
+
+  routineCtl = renderRoutine(app, {
+    profile,
+    settings,
+    entry: todayEntry,
+    sessions: todaySessions,
+    onEntryChange: (entry) => {
+      todayEntry = entry;
+    },
+    onOpenJournal: () => {
+      screen = "journal";
+      paint();
+    },
+  });
 }
 
 app.addEventListener("click", async (event) => {
   const btn = event.target.closest("[data-nav]");
-  if (!btn) return;
-  const action = btn.getAttribute("data-nav");
+  if (!btn || !profile) return;
+  const target = btn.getAttribute("data-nav");
+  if (target === screen) return;
 
-  if (action === "signout") {
-    showBoot("Signing out…");
-    await supabase.auth.signOut();
-    profile = null;
-    todayEntry = null;
-    screen = "auth";
-    await paint();
-    return;
-  }
-
-  if (action === "today") {
-    todayEntry =
-      (await getEntryForDate(profile.id, todayKey())) || emptyEntry(todayKey());
-    screen = "today";
-    await paint();
-    return;
-  }
-
-  if (action === "journal") {
-    screen = "journal";
-    await paint();
-  }
+  if (target === "today") await refreshToday();
+  screen = target;
+  await paint();
 });
 
 supabase.auth.onAuthStateChange(async (event) => {
-  if (event === "SIGNED_OUT") {
+  if (event === "SIGNED_OUT" && screen !== "auth") {
     profile = null;
     todayEntry = null;
     screen = "auth";
@@ -139,7 +165,7 @@ supabase.auth.onAuthStateChange(async (event) => {
 showBoot();
 refreshSession()
   .then(paint)
-  .catch(async (err) => {
+  .catch((err) => {
     console.error(err);
     app.innerHTML = `
       <section class="auth-shell">

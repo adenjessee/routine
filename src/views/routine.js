@@ -2,39 +2,61 @@ import { STEPS, EVENING_TEXT_FIELDS } from "../data/routine.js";
 import { debounce, escapeHtml } from "../lib/dom.js";
 import { formatLongDate, todayKey } from "../lib/dates.js";
 import { emptyEntry, upsertEntry, completedCount } from "../lib/entries.js";
+import {
+  loadActiveTimer,
+  saveActiveTimer,
+  startActiveTimer,
+  remainingSeconds,
+  elapsedSeconds,
+  recordSession,
+  secondsForStep,
+} from "../lib/sessions.js";
+import { durationsForStep } from "../lib/settings.js";
+import { uploadProofPhoto, signPhotoUrls } from "../lib/photos.js";
+import { playStepChime, playDayChime, playTimerDone } from "../lib/sound.js";
+import { celebrate, bunnySvg } from "../lib/bunny.js";
+import { wordCount, formatClock, formatMinutes } from "../lib/text.js";
 
-export function renderRoutine(root, { profile, entry, onEntryChange, onOpenJournal }) {
+export function renderRoutine(root, {
+  profile,
+  settings,
+  entry,
+  sessions,
+  onEntryChange,
+  onOpenJournal,
+}) {
   let state = {
     ...emptyEntry(entry?.entry_date || todayKey()),
     ...entry,
     completed: { ...(entry?.completed || {}) },
     answers: { ...(entry?.answers || {}) },
+    photos: [...(entry?.photos || [])],
   };
 
-  let timerHandle = null;
-  let saveError = "";
+  let sessionsToday = [...(sessions || [])];
+  let activeTimer = loadActiveTimer();
+  let tickHandle = null;
+  let pauseHandle = null;
+  let recordingTimer = false;
 
   const persist = debounce(async () => {
     try {
       const saved = await upsertEntry(profile.id, state);
-      state = { ...state, ...saved, completed: saved.completed || {}, answers: saved.answers || {} };
-      saveError = "";
+      state = {
+        ...state,
+        ...saved,
+        completed: saved.completed || {},
+        answers: saved.answers || {},
+        photos: saved.photos || [],
+      };
       onEntryChange?.(state);
       updateSyncHint("Saved");
     } catch (err) {
-      saveError = err.message || "Could not save";
-      updateSyncHint(saveError, true);
+      updateSyncHint(err.message || "Could not save", true);
     }
   }, 350);
 
-  function updateProgress() {
-    const done = completedCount(state.completed);
-    const total = STEPS.length;
-    const fill = root.querySelector("#progress-fill");
-    const label = root.querySelector("#progress-label");
-    if (fill) fill.style.width = `${Math.round((done / total) * 100)}%`;
-    if (label) label.textContent = `${done} / ${total}`;
-  }
+  // ---------- helpers ----------
 
   function updateSyncHint(text, isError = false) {
     const hint = root.querySelector("#sync-hint");
@@ -50,7 +72,7 @@ export function renderRoutine(root, { profile, entry, onEntryChange, onOpenJourn
   function setAnswer(key, value) {
     state.answers = { ...state.answers, [key]: value };
     persist();
-    refreshCompleteButton();
+    refreshActiveControls();
   }
 
   function firstIncompleteIndex() {
@@ -58,7 +80,15 @@ export function renderRoutine(root, { profile, entry, onEntryChange, onOpenJourn
     return idx === -1 ? STEPS.length : idx;
   }
 
+  function recordedSecondsFor(stepId) {
+    return secondsForStep(sessionsToday, stepId);
+  }
+
   function canComplete(step) {
+    if (step.minSeconds && recordedSecondsFor(step.id) < step.minSeconds) {
+      return false;
+    }
+
     if (step.field?.kind === "choice") {
       const selected = getAnswer(step.field.key);
       if (!selected) return false;
@@ -69,7 +99,7 @@ export function renderRoutine(root, { profile, entry, onEntryChange, onOpenJourn
 
     if (step.id === "evening") {
       for (const field of EVENING_TEXT_FIELDS) {
-        if (!String(getAnswer(field.key, "")).trim()) return false;
+        if (wordCount(getAnswer(field.key, "")) < field.minWords) return false;
       }
       const lookingFor = getAnswer("lookingFor", []);
       if (!Array.isArray(lookingFor) || lookingFor.length === 0) return false;
@@ -87,38 +117,147 @@ export function renderRoutine(root, { profile, entry, onEntryChange, onOpenJourn
     return true;
   }
 
-  function clearTimer() {
-    if (timerHandle) {
-      clearInterval(timerHandle);
-      timerHandle = null;
+  // ---------- timer engine (wall-clock, reload-safe) ----------
+
+  function stopTicking() {
+    if (tickHandle) {
+      clearInterval(tickHandle);
+      tickHandle = null;
     }
   }
 
-  function formatTime(totalSeconds) {
-    const m = Math.floor(totalSeconds / 60);
-    const s = totalSeconds % 60;
-    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  async function finishTimer(completed) {
+    if (!activeTimer || recordingTimer) return;
+    recordingTimer = true;
+    const timer = activeTimer;
+    activeTimer = null;
+    saveActiveTimer(null);
+    stopTicking();
+    try {
+      const session = await recordSession(profile.id, todayKey(), timer, completed);
+      sessionsToday = [...sessionsToday, session];
+      if (completed) playTimerDone();
+      updateSyncHint(
+        completed
+          ? "Timer finished — time recorded."
+          : `Stopped early — ${formatMinutes(session.actual_seconds)} still recorded.`
+      );
+    } catch (err) {
+      updateSyncHint(err.message || "Could not record the session", true);
+    }
+    recordingTimer = false;
+    paint();
   }
 
-  function startTimer(panel, seconds, label) {
-    clearTimer();
-    let remaining = seconds;
-    const display = panel.querySelector(".timer-display");
-    const hint = panel.querySelector(".timer-hint");
-    panel.classList.add("is-open");
-    display.textContent = formatTime(remaining);
-    hint.textContent = label;
-    timerHandle = setInterval(() => {
-      remaining -= 1;
-      if (remaining <= 0) {
-        display.textContent = "00:00";
-        hint.textContent = "Time’s up — return gently.";
-        clearTimer();
-        if (navigator.vibrate) navigator.vibrate(30);
+  function startTicking() {
+    stopTicking();
+    if (!activeTimer) return;
+    tickHandle = setInterval(() => {
+      if (!activeTimer) return stopTicking();
+      if (remainingSeconds(activeTimer) <= 0) {
+        finishTimer(true);
         return;
       }
-      display.textContent = formatTime(remaining);
+      updateTimerBar();
+      refreshActiveControls();
     }, 1000);
+  }
+
+  function startTimer(stepId, minutes) {
+    if (activeTimer) return; // one timer at a time — that's the point
+    activeTimer = startActiveTimer(stepId, Math.round(minutes * 60));
+    startTicking();
+    paint();
+  }
+
+  function updateTimerBar() {
+    const bar = root.querySelector("#timer-bar");
+    if (!bar || !activeTimer) return;
+    const display = bar.querySelector(".timer-bar-clock");
+    if (display) display.textContent = formatClock(remainingSeconds(activeTimer));
+  }
+
+  function timerBarHtml() {
+    if (!activeTimer) return "";
+    const step = STEPS.find((s) => s.id === activeTimer.stepId);
+    return `
+      <div class="timer-bar" id="timer-bar" role="timer" aria-live="off">
+        <div class="timer-bar-info">
+          <p class="timer-bar-step">${escapeHtml(step?.title || "Focus")}</p>
+          <p class="timer-bar-clock">${formatClock(remainingSeconds(activeTimer))}</p>
+        </div>
+        <button type="button" class="btn-small" id="stop-timer-btn">Stop early</button>
+      </div>`;
+  }
+
+  // If a timer was running and finished while the app was closed, honor it.
+  if (activeTimer && remainingSeconds(activeTimer) <= 0) {
+    finishTimer(true);
+  } else if (activeTimer) {
+    startTicking();
+  }
+
+  // ---------- step rendering ----------
+
+  function timedProgressHtml(step) {
+    if (!step.minSeconds) return "";
+    const recorded = recordedSecondsFor(step.id);
+    const pct = Math.min(100, Math.round((recorded / step.minSeconds) * 100));
+    const met = recorded >= step.minSeconds;
+    return `
+      <div class="record-progress ${met ? "is-met" : ""}">
+        <div class="record-track"><div class="record-fill" style="width:${pct}%"></div></div>
+        <p class="record-label">
+          ${met
+            ? `Recorded: ${formatMinutes(recorded)} — minimum met ✓`
+            : `Recorded today: ${formatMinutes(recorded)} of ${formatMinutes(step.minSeconds)} needed`}
+        </p>
+      </div>`;
+  }
+
+  function timerChipsHtml(step) {
+    const durations = durationsForStep(step, settings);
+    if (!durations.length && !step.pauseTimer) return "";
+    const chips = durations
+      .map(
+        (min) =>
+          `<button type="button" class="timer-chip" data-start-timer="${step.id}" data-minutes="${min}" ${
+            activeTimer ? "disabled" : ""
+          }>${min} min</button>`
+      )
+      .join("");
+    const pause = step.pauseTimer
+      ? `<button type="button" class="timer-chip" data-pause-timer="${step.pauseTimer.seconds}" ${
+          activeTimer ? "disabled" : ""
+        }>${step.pauseTimer.label}</button>`
+      : "";
+    return `
+      <div class="helper-row">${chips}${pause}</div>
+      ${step.pauseTimer ? `<div class="timer-panel" data-pause-panel><p class="timer-display">00:00</p><p class="timer-hint"></p></div>` : ""}
+      ${
+        durations.length
+          ? `<p class="field-hint">Pick a length and let it run — time only counts while the timer is running. Add your own lengths in Settings.</p>`
+          : ""
+      }`;
+  }
+
+  function photoSectionHtml(step) {
+    if (!step.allowPhoto) return "";
+    const stepPhotos = state.photos.filter((p) => p.step_id === step.id);
+    return `
+      <div class="photo-section" data-photo-step="${step.id}">
+        <p class="field-label">Photo proof</p>
+        <p class="field-hint">${escapeHtml(step.photoPrompt || "Optional: add a photo.")}</p>
+        <div class="photo-thumbs" data-photo-thumbs>${
+          stepPhotos.length
+            ? `<p class="muted">${stepPhotos.length} photo${stepPhotos.length > 1 ? "s" : ""} attached ✓</p>`
+            : ""
+        }</div>
+        <label class="link-chip photo-add">
+          Add photo
+          <input type="file" accept="image/*" capture="environment" data-photo-input="${step.id}" hidden />
+        </label>
+      </div>`;
   }
 
   function renderField(step) {
@@ -195,17 +334,27 @@ export function renderRoutine(root, { profile, entry, onEntryChange, onOpenJourn
     return "";
   }
 
-  function renderEveningFields() {
-    return EVENING_TEXT_FIELDS.map(
-      (field) => `
-      <div class="field">
-        <label for="${field.key}">${field.label}</label>
-        <p class="field-hint">${field.hint}</p>
-        <textarea id="${field.key}" maxlength="280" placeholder="A short note is enough">${escapeHtml(
-          getAnswer(field.key, "")
-        )}</textarea>
-      </div>`
-    ).join("");
+  function eveningFieldsHtml() {
+    return `
+      <div class="soft-box mic-tip">
+        <p><strong>Tip:</strong> tap the microphone on your keyboard and speak your answers — talking often surfaces more than typing.</p>
+      </div>
+      ${EVENING_TEXT_FIELDS.map((field) => {
+        const value = getAnswer(field.key, "");
+        const words = wordCount(value);
+        const met = words >= field.minWords;
+        return `
+        <div class="field reflection-field is-${field.tone}">
+          <label for="${field.key}">${field.label}</label>
+          <p class="field-hint">${field.hint}</p>
+          <textarea id="${field.key}" maxlength="1200" placeholder="Full sentences help — speak or type">${escapeHtml(
+            value
+          )}</textarea>
+          <p class="word-counter ${met ? "is-met" : ""}" data-counter="${field.key}">
+            ${words} / ${field.minWords} words${met ? " ✓" : ""}
+          </p>
+        </div>`;
+      }).join("")}`;
   }
 
   function renderStepBody(step) {
@@ -239,22 +388,11 @@ export function renderRoutine(root, { profile, entry, onEntryChange, onOpenJourn
               .join("")}</div>`
           : ""
       }
-      ${
-        step.timers
-          ? `<div class="helper-row">${step.timers
-              .map(
-                (timer) =>
-                  `<button type="button" class="timer-chip" data-timer="${timer.id}" data-seconds="${timer.seconds}" data-label="${timer.label}">${timer.label}</button>`
-              )
-              .join("")}</div>
-            <div class="timer-panel" data-timer-panel>
-              <p class="timer-display">00:00</p>
-              <p class="timer-hint"></p>
-            </div>`
-          : ""
-      }
-      ${step.id === "evening" ? renderEveningFields() : ""}
+      ${timerChipsHtml(step)}
+      ${timedProgressHtml(step)}
+      ${step.id === "evening" ? eveningFieldsHtml() : ""}
       ${renderField(step)}
+      ${photoSectionHtml(step)}
       ${(step.confirmations || [])
         .map(
           (conf) => `
@@ -272,6 +410,13 @@ export function renderRoutine(root, { profile, entry, onEntryChange, onOpenJourn
         }>
           ${step.completeLabel}
         </button>
+        ${
+          step.minSeconds && recordedSecondsFor(step.id) < step.minSeconds
+            ? `<p class="field-hint gate-hint">Unlocks after ${formatMinutes(
+                step.minSeconds
+              )} of recorded timer time — the timer is how the practice becomes real.</p>`
+            : ""
+        }
       </div>`;
   }
 
@@ -280,16 +425,24 @@ export function renderRoutine(root, { profile, entry, onEntryChange, onOpenJourn
   }
 
   function paint() {
-    updateProgress();
+    const done = completedCount(state.completed);
+    const fill = root.querySelector("#progress-fill");
+    const label = root.querySelector("#progress-label");
+    if (fill) fill.style.width = `${Math.round((done / STEPS.length) * 100)}%`;
+    if (label) label.textContent = `${done} / ${STEPS.length}`;
+
+    const timerSlot = root.querySelector("#timer-slot");
+    if (timerSlot) {
+      timerSlot.innerHTML = timerBarHtml();
+      timerSlot
+        .querySelector("#stop-timer-btn")
+        ?.addEventListener("click", () => finishTimer(false));
+    }
+
     const stepsRoot = root.querySelector("#steps");
     const hero = root.querySelector("#hero-card");
     const complete = root.querySelector("#complete-card");
     const footer = root.querySelector("#routine-footer");
-    const notes = root.querySelector("#journal-notes");
-
-    if (notes && notes.value !== (state.journal_notes || "")) {
-      // keep user typing unless first paint
-    }
 
     if (!state.started) {
       hero.hidden = false;
@@ -306,7 +459,9 @@ export function renderRoutine(root, { profile, entry, onEntryChange, onOpenJourn
       stepsRoot.hidden = true;
       complete.hidden = false;
       const notesEl = root.querySelector("#journal-notes");
-      if (notesEl) notesEl.value = state.journal_notes || "";
+      if (notesEl && document.activeElement !== notesEl) {
+        notesEl.value = state.journal_notes || "";
+      }
       return;
     }
 
@@ -336,16 +491,15 @@ export function renderRoutine(root, { profile, entry, onEntryChange, onOpenJourn
     }).join("");
 
     bindStepEvents();
-    const active = stepsRoot.querySelector(".step.is-active");
-    active?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  function refreshCompleteButton() {
+  function refreshActiveControls() {
     const active = root.querySelector(".step.is-active");
     if (!active) return;
     const stepId = active.dataset.step;
     const step = STEPS.find((s) => s.id === stepId);
     if (!step) return;
+
     const btn = active.querySelector(`[data-complete="${step.id}"]`);
     if (btn) btn.disabled = !canComplete(step);
 
@@ -360,6 +514,65 @@ export function renderRoutine(root, { profile, entry, onEntryChange, onOpenJourn
         otherWrap.hidden = !show;
       }
     }
+
+    if (step.id === "evening") {
+      for (const field of EVENING_TEXT_FIELDS) {
+        const counter = active.querySelector(`[data-counter="${field.key}"]`);
+        if (!counter) continue;
+        const words = wordCount(getAnswer(field.key, ""));
+        const met = words >= field.minWords;
+        counter.textContent = `${words} / ${field.minWords} words${met ? " ✓" : ""}`;
+        counter.classList.toggle("is-met", met);
+      }
+    }
+  }
+
+  function startPauseTimer(panel, seconds) {
+    if (pauseHandle) clearInterval(pauseHandle);
+    let remaining = seconds;
+    const display = panel.querySelector(".timer-display");
+    const hint = panel.querySelector(".timer-hint");
+    panel.classList.add("is-open");
+    display.textContent = formatClock(remaining);
+    hint.textContent = "Stop. Notice. Wait. Then choose.";
+    pauseHandle = setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        display.textContent = "00:00";
+        hint.textContent = "Now choose — either way, you chose.";
+        clearInterval(pauseHandle);
+        pauseHandle = null;
+        if (navigator.vibrate) navigator.vibrate(30);
+        return;
+      }
+      display.textContent = formatClock(remaining);
+    }, 1000);
+  }
+
+  async function handlePhotoInput(input) {
+    const stepId = input.getAttribute("data-photo-input");
+    const file = input.files?.[0];
+    if (!file) return;
+    updateSyncHint("Uploading photo…");
+    try {
+      const photo = await uploadProofPhoto(profile.id, todayKey(), stepId, file);
+      state.photos = [...state.photos, photo];
+      persist();
+      const section = root.querySelector(`[data-photo-step="${stepId}"] [data-photo-thumbs]`);
+      if (section) {
+        const urls = await signPhotoUrls(state.photos.filter((p) => p.step_id === stepId));
+        section.innerHTML = urls
+          .map(
+            (p) =>
+              `<img class="photo-thumb" src="${p.url}" alt="Proof photo" loading="lazy" />`
+          )
+          .join("");
+      }
+      updateSyncHint("Photo attached ✓");
+    } catch (err) {
+      updateSyncHint(err.message || "Upload failed", true);
+    }
+    input.value = "";
   }
 
   function bindStepEvents() {
@@ -369,9 +582,31 @@ export function renderRoutine(root, { profile, entry, onEntryChange, onOpenJourn
         const step = STEPS.find((s) => s.id === stepId);
         if (!step || !canComplete(step)) return;
         state.completed = { ...state.completed, [stepId]: true };
-        clearTimer();
         persist();
+        if (isDayComplete()) {
+          playDayChime();
+          celebrate("day");
+        } else {
+          playStepChime();
+          celebrate("step");
+        }
         paint();
+      });
+    });
+
+    root.querySelectorAll("[data-start-timer]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        startTimer(
+          btn.getAttribute("data-start-timer"),
+          Number(btn.getAttribute("data-minutes"))
+        );
+      });
+    });
+
+    root.querySelectorAll("[data-pause-timer]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const panel = btn.closest(".step-body")?.querySelector("[data-pause-panel]");
+        if (panel) startPauseTimer(panel, Number(btn.getAttribute("data-pause-timer")));
       });
     });
 
@@ -413,18 +648,34 @@ export function renderRoutine(root, { profile, entry, onEntryChange, onOpenJourn
       );
     });
 
-    root.querySelectorAll("[data-timer]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const panel = btn.closest(".step-body")?.querySelector("[data-timer-panel]");
-        if (!panel) return;
-        startTimer(
-          panel,
-          Number(btn.getAttribute("data-seconds")),
-          btn.getAttribute("data-label") || "Timer"
-        );
-      });
+    root.querySelectorAll("[data-photo-input]").forEach((input) => {
+      input.addEventListener("change", () => handlePhotoInput(input));
     });
+
+    // Load existing photo thumbnails for the active step.
+    const activeStep = root.querySelector(".step.is-active");
+    if (activeStep) {
+      const stepId = activeStep.dataset.step;
+      const stepPhotos = state.photos.filter((p) => p.step_id === stepId);
+      if (stepPhotos.length) {
+        signPhotoUrls(stepPhotos)
+          .then((urls) => {
+            const thumbs = activeStep.querySelector("[data-photo-thumbs]");
+            if (thumbs) {
+              thumbs.innerHTML = urls
+                .map(
+                  (p) =>
+                    `<img class="photo-thumb" src="${p.url}" alt="Proof photo" loading="lazy" />`
+                )
+                .join("");
+            }
+          })
+          .catch(() => {});
+      }
+    }
   }
+
+  // ---------- static shell ----------
 
   root.innerHTML = `
     <header class="topbar">
@@ -436,23 +687,27 @@ export function renderRoutine(root, { profile, entry, onEntryChange, onOpenJourn
       </div>
       <div class="progress-wrap" aria-label="Daily progress">
         <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
-        <p class="progress-label" id="progress-label">0 / 7</p>
+        <p class="progress-label" id="progress-label">0 / ${STEPS.length}</p>
       </div>
     </header>
 
     <nav class="app-nav" aria-label="Main">
       <button type="button" class="nav-btn is-active" data-nav="today">Today</button>
       <button type="button" class="nav-btn" data-nav="journal">Journal</button>
-      <button type="button" class="nav-btn" data-nav="signout">Sign out</button>
+      <button type="button" class="nav-btn" data-nav="progress">Progress</button>
+      <button type="button" class="nav-btn" data-nav="settings">Settings</button>
     </nav>
+
+    <div id="timer-slot" class="timer-slot"></div>
 
     <main class="shell">
       <p class="sync-hint" id="sync-hint">Ready</p>
 
       <section class="hero-card" id="hero-card">
+        <div class="hero-bunny">${bunnySvg(88)}</div>
         <p class="eyebrow">Daily practice</p>
         <h1>One thing at a time.</h1>
-        <p class="lede">The goal is not perfect calm. Practice choosing where your attention goes.</p>
+        <p class="lede">The goal is not perfect calm. It’s practicing the return — noticing the pull to switch, and gently coming back.</p>
         <p class="mantra" aria-label="Practice mantra">
           <span>Notice</span><span class="dot">→</span>
           <span>Pause</span><span class="dot">→</span>
@@ -465,6 +720,7 @@ export function renderRoutine(root, { profile, entry, onEntryChange, onOpenJourn
       <ol class="steps" id="steps" hidden></ol>
 
       <section class="complete-card" id="complete-card" hidden>
+        <div class="hero-bunny">${bunnySvg(88, "cheer")}</div>
         <p class="eyebrow">You returned</p>
         <h2>That’s the practice.</h2>
         <p class="lede">Every return is a repetition. You’re training the ability to stay.</p>
@@ -478,7 +734,6 @@ export function renderRoutine(root, { profile, entry, onEntryChange, onOpenJourn
         </div>
         <div class="step-actions">
           <button type="button" class="btn btn-primary" id="open-journal-btn">Open journal calendar</button>
-          <button type="button" class="btn btn-ghost" id="review-btn">Review today’s steps</button>
         </div>
       </section>
     </main>
@@ -490,7 +745,7 @@ export function renderRoutine(root, { profile, entry, onEntryChange, onOpenJourn
     <dialog class="modal" id="reset-dialog">
       <form method="dialog" class="modal-card">
         <h3>Start fresh?</h3>
-        <p>This clears today’s checks and notes in your cloud journal for today only.</p>
+        <p>This clears today’s checks and notes. Recorded timer minutes stay — they happened.</p>
         <div class="modal-actions">
           <button value="cancel" class="btn btn-ghost">Keep going</button>
           <button value="confirm" class="btn btn-primary">Reset day</button>
@@ -514,35 +769,14 @@ export function renderRoutine(root, { profile, entry, onEntryChange, onOpenJourn
     onOpenJournal?.();
   });
 
-  root.querySelector("#review-btn")?.addEventListener("click", () => {
-    const stepsRoot = root.querySelector("#steps");
-    const complete = root.querySelector("#complete-card");
-    complete.hidden = true;
-    stepsRoot.hidden = false;
-    stepsRoot.innerHTML = STEPS.map((step) => {
-      return `
-        <li class="step is-done">
-          <div class="step-header">
-            <span class="step-index">✓</span>
-            <span class="step-title-wrap">
-              <p class="step-phase">${step.phase}</p>
-              <p class="step-title">${step.title}</p>
-            </span>
-            <span class="step-status">Done</span>
-          </div>
-        </li>`;
-    }).join("");
-  });
-
   root.querySelector("#reset-btn").addEventListener("click", () => {
     root.querySelector("#reset-dialog").showModal();
   });
 
   root.querySelector("#reset-dialog").addEventListener("close", async (event) => {
     if (event.target.returnValue !== "confirm") return;
-    clearTimer();
-    state = emptyEntry(todayKey());
-    state.started = false;
+    const keepPhotos = state.photos;
+    state = { ...emptyEntry(todayKey()), photos: keepPhotos };
     await upsertEntry(profile.id, state);
     onEntryChange?.(state);
     paint();
@@ -553,7 +787,8 @@ export function renderRoutine(root, { profile, entry, onEntryChange, onOpenJourn
 
   return {
     destroy() {
-      clearTimer();
+      stopTicking();
+      if (pauseHandle) clearInterval(pauseHandle);
     },
   };
 }

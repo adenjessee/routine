@@ -1,4 +1,8 @@
-/** Clarified practice steps: each asks what to do, and why it matters. */
+/**
+ * Clarified practice steps. Each step asks what to do and why it matters.
+ * Steps with `minSeconds` require real recorded timer time before they can
+ * be completed — the timer is the mirror, not a decoration.
+ */
 
 export const STEPS = [
   {
@@ -7,7 +11,7 @@ export const STEPS = [
     phase: "Morning — start slow",
     title: "Begin without your phone",
     ask: "Can you leave your phone out of reach for the first 30 minutes?",
-    why: "This trains starting your day by choice — not by automatic stimulation.",
+    why: "Starting the day by choice — not by automatic stimulation — sets the pattern for everything after.",
     how: [
       "Put the phone somewhere away from your body.",
       "You don’t have to stay offline all morning — only practice the first stretch.",
@@ -19,7 +23,7 @@ export const STEPS = [
     number: 2,
     phase: "Morning — start slow",
     title: "Pilates — 10–20 minutes",
-    ask: "Can you stay with one familiar Pilates routine until it ends?",
+    ask: "Can you stay with one familiar routine until it ends?",
     why: "Finishing one body practice builds the muscle of staying, not switching.",
     how: [
       "Use the same program or instructor when you can.",
@@ -32,7 +36,10 @@ export const STEPS = [
         href: "https://www.youtube.com/results?search_query=pilates+10+minutes+beginner",
       },
     ],
-    timers: [{ id: "pilates-10", label: "10 min timer", seconds: 600 }],
+    minSeconds: 600,
+    timerPresets: [10, 15, 20, 30],
+    allowPhoto: true,
+    photoPrompt: "Optional: snap your mat or setup as proof you showed up.",
     confirmations: [
       {
         key: "stayedWithRoutine",
@@ -46,14 +53,18 @@ export const STEPS = [
     number: 3,
     phase: "Attention training — one thing",
     title: "One single-task session",
-    ask: "What is the one thing you will stay with for 5–10 minutes?",
-    why: "This is attention reps: notice the urge to switch, then choose to return.",
+    ask: "What is the one thing you will stay with?",
+    why: "These are attention reps: notice the urge to switch, then choose to return. The recorded minutes show you what really happened.",
     how: [
-      "Pick only one activity below.",
+      "Pick only one activity below, then start a timer.",
       "When the urge to check your phone, switch tasks, or walk away appears, say: “I noticed the urge. I can choose later.”",
       "Then come back to the one thing.",
     ],
     softQuote: "I noticed the urge. I can choose later.",
+    minSeconds: 300,
+    timerPresets: [5, 10, 15, 20, 30, 45],
+    allowPhoto: true,
+    photoPrompt: "Optional: a photo of what you worked on today.",
     field: {
       kind: "choice",
       key: "activity",
@@ -71,10 +82,6 @@ export const STEPS = [
         { id: "skill", label: "Practice a skill" },
       ],
     },
-    timers: [
-      { id: "focus-5", label: "5 min", seconds: 300 },
-      { id: "focus-10", label: "10 min", seconds: 600 },
-    ],
     confirmations: [
       { key: "finishedSession", label: "I finished my session" },
     ],
@@ -88,8 +95,8 @@ export const STEPS = [
     ask: "Can you walk without needing entertainment?",
     why: "Boredom is information, not an emergency. Walking teaches your nervous system that quiet is safe.",
     how: [
-      "Preferably without scrolling.",
-      "Let your attention rest on simple signals: feet, breath, sound, temperature, surroundings.",
+      "Start a timer, pocket the phone, and walk. The time counts even with the screen off.",
+      "Let attention rest on simple signals: feet, breath, sound, temperature, surroundings.",
     ],
     cues: [
       "Feet on the ground",
@@ -99,7 +106,10 @@ export const STEPS = [
       "What I see",
       "How my body feels",
     ],
-    timers: [{ id: "walk-20", label: "20 min timer", seconds: 1200 }],
+    minSeconds: 1200,
+    timerPresets: [20, 30, 45, 60],
+    allowPhoto: true,
+    photoPrompt: "Optional: one photo of something you noticed on the walk.",
     completeLabel: "Walk complete",
   },
   {
@@ -113,6 +123,8 @@ export const STEPS = [
       "When you reach for your phone automatically: Stop → Notice → Wait 10 seconds → Choose.",
       "If you still want it after 10 seconds, you may use it — with awareness.",
     ],
+    timerPresets: [],
+    pauseTimer: { label: "10 second pause", seconds: 10 },
     field: {
       kind: "choice",
       key: "phoneFreeWhen",
@@ -129,7 +141,6 @@ export const STEPS = [
         { id: "bed", label: "Before bed" },
       ],
     },
-    timers: [{ id: "wait-10", label: "10 second pause", seconds: 10 }],
     completeLabel: "I practiced choice",
   },
   {
@@ -152,13 +163,13 @@ export const STEPS = [
   {
     id: "evening",
     number: 7,
-    phase: "Evening — 2 minute check-in",
+    phase: "Evening — honest check-in",
     title: "Evening reflection",
-    ask: "Looking back gently: where did you stay, and where did attention slip?",
-    why: "Reflection turns the day into learning. No scoring yourself — just noticing patterns.",
+    ask: "Looking back honestly: what worked, what pulled you away, and why?",
+    why: "Naming what went right teaches you to repeat it. Naming what pulled you away — without shame — takes away its power. Detail is what makes this work.",
     how: [
-      "Answer each prompt in a sentence or two.",
-      "Honesty helps more than “perfect” answers.",
+      "Answer each prompt in full sentences — the word minimums are there because detail is where the insight lives.",
+      "Tip: tap the microphone on your phone keyboard and speak your answers. Talking often surfaces more than typing.",
     ],
     field: {
       kind: "checks",
@@ -180,20 +191,40 @@ export const STEPS = [
   },
 ];
 
+/**
+ * Evening prompts, split clearly into what went WELL vs what went WRONG,
+ * each asking for the why. `minWords` keeps answers honest and useful.
+ */
 export const EVENING_TEXT_FIELDS = [
   {
     key: "stayedWhere",
-    label: "Where did I stay today?",
-    hint: "Name a moment you returned to something — a task, a person, your body, your breath.",
+    tone: "good",
+    label: "What went well — where did I stay?",
+    hint: "Describe a moment you stayed or returned, and why you think it worked. Be specific: what were you doing, what helped?",
+    minWords: 12,
   },
   {
     key: "switchedWhere",
-    label: "Where did I switch automatically?",
-    hint: "Not judgment — just the moment attention jumped without a clear choice.",
+    tone: "hard",
+    label: "What went wrong — what pulled me away?",
+    hint: "No shame, just detective work: what was the moment, what was the urge, and why do you think it won?",
+    minWords: 12,
   },
   {
     key: "proudOf",
+    tone: "good",
     label: "One thing I’m proud of today",
     hint: "Small counts. A return counts. A pause counts.",
+    minWords: 6,
+  },
+  {
+    key: "tomorrowPlan",
+    tone: "plan",
+    label: "One small adjustment for tomorrow",
+    hint: "Make it an if-then plan: “If X happens, I will Y.” Concrete plans beat willpower.",
+    minWords: 6,
   },
 ];
+
+/** Default timer preset (minutes) shown for steps without their own list. */
+export const GLOBAL_TIMER_PRESETS = [5, 10, 15, 20, 30, 45, 60];

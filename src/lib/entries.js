@@ -8,6 +8,7 @@ export function emptyEntry(dateKey = todayKey()) {
     completed: {},
     answers: {},
     journal_notes: "",
+    photos: [],
   };
 }
 
@@ -21,7 +22,7 @@ export async function getProfile() {
 
   const { data, error } = await supabase
     .from("profiles")
-    .select("id, username, display_name")
+    .select("id, username, display_name, settings")
     .eq("id", user.id)
     .maybeSingle();
 
@@ -49,6 +50,7 @@ export async function upsertEntry(userId, entry) {
     completed: entry.completed || {},
     answers: entry.answers || {},
     journal_notes: entry.journal_notes || "",
+    photos: entry.photos || [],
   };
 
   const { data, error } = await supabase
@@ -64,7 +66,7 @@ export async function upsertEntry(userId, entry) {
 export async function listEntriesInRange(userId, fromDate, toDate) {
   const { data, error } = await supabase
     .from("daily_entries")
-    .select("id, entry_date, started, completed, answers, journal_notes, updated_at")
+    .select("id, entry_date, started, completed, answers, journal_notes, photos, updated_at")
     .eq("user_id", userId)
     .gte("entry_date", fromDate)
     .lte("entry_date", toDate)

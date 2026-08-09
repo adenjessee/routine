@@ -15,35 +15,49 @@ import {
   listEntriesInRange,
   upsertEntry,
 } from "../lib/entries.js";
+import { listSessionsForDate, secondsForStep } from "../lib/sessions.js";
+import { signPhotoUrls } from "../lib/photos.js";
+import { formatMinutes } from "../lib/text.js";
 
-function labelForChoice(step, key, value, otherValue) {
+function labelForChoice(step, value, otherValue) {
   if (!value) return "";
   if (value === "other") return otherValue || "Other";
   const opt = step.field?.options?.find((o) => o.id === value);
   return opt?.label || value;
 }
 
-function summarizeEntry(entry) {
-  if (!entry) return "<p class='muted'>No entry for this day yet.</p>";
-  const answers = entry.answers || {};
-  const completed = entry.completed || {};
+function summarizeEntry(entry, sessions) {
+  if (!entry && !sessions?.length) {
+    return "<p class='muted'>No entry for this day yet.</p>";
+  }
+  const answers = entry?.answers || {};
+  const completed = entry?.completed || {};
   const done = completedCount(completed);
-  const bits = [
-    `<p><strong>${done} / ${STEPS.length}</strong> practices completed</p>`,
-  ];
+  const bits = [];
+
+  if (entry) {
+    bits.push(`<p><strong>${done} / ${STEPS.length}</strong> practices completed</p>`);
+  }
 
   for (const step of STEPS) {
-    if (!completed[step.id]) continue;
-    bits.push(`<p class="journal-step">✓ ${escapeHtml(step.title)}</p>`);
+    const stepSeconds = sessions ? secondsForStep(sessions, step.id) : 0;
+    if (!completed[step.id] && !stepSeconds) continue;
+    const timePart = stepSeconds
+      ? ` <span class="muted">· ${formatMinutes(stepSeconds)} recorded</span>`
+      : "";
+    bits.push(
+      `<p class="journal-step">${completed[step.id] ? "✓" : "◦"} ${escapeHtml(
+        step.title
+      )}${timePart}</p>`
+    );
 
     if (step.field?.kind === "choice") {
       const text = labelForChoice(
         step,
-        step.field.key,
         answers[step.field.key],
         answers[step.field.otherKey]
       );
-      if (text) bits.push(`<p class="muted">${escapeHtml(text)}</p>`);
+      if (text) bits.push(`<p class="muted journal-indent">${escapeHtml(text)}</p>`);
     }
   }
 
@@ -51,7 +65,7 @@ function summarizeEntry(entry) {
     const val = String(answers[field.key] || "").trim();
     if (val) {
       bits.push(
-        `<div class="journal-qa"><p class="field-label">${escapeHtml(
+        `<div class="journal-qa is-${field.tone}"><p class="field-label">${escapeHtml(
           field.label
         )}</p><p>${escapeHtml(val)}</p></div>`
       );
@@ -72,7 +86,7 @@ function summarizeEntry(entry) {
     );
   }
 
-  return bits.join("");
+  return bits.join("") || "<p class='muted'>No entry for this day yet.</p>";
 }
 
 export function renderJournal(root, { profile, onBackToday }) {
@@ -83,11 +97,11 @@ export function renderJournal(root, { profile, onBackToday }) {
   /** @type {Map<string, any>} */
   let byDate = new Map();
   let selectedEntry = null;
+  let selectedSessions = [];
   let loading = true;
   let status = "";
 
   const persistNotes = debounce(async () => {
-    if (!selectedEntry && !root.querySelector("#day-notes")?.value) return;
     const notes = root.querySelector("#day-notes")?.value || "";
     const base = selectedEntry || emptyEntry(selected);
     const saved = await upsertEntry(profile.id, {
@@ -104,6 +118,13 @@ export function renderJournal(root, { profile, onBackToday }) {
     paintCalendarOnly();
   }, 400);
 
+  async function loadSelectedDay() {
+    selectedEntry =
+      byDate.get(selected) || (await getEntryForDate(profile.id, selected));
+    if (selectedEntry) byDate.set(selected, selectedEntry);
+    selectedSessions = await listSessionsForDate(profile.id, selected);
+  }
+
   async function loadMonth() {
     loading = true;
     status = "Loading…";
@@ -113,8 +134,7 @@ export function renderJournal(root, { profile, onBackToday }) {
     const to = `${year}-${String(month + 1).padStart(2, "0")}-${String(last).padStart(2, "0")}`;
     const rows = await listEntriesInRange(profile.id, from, to);
     byDate = new Map(rows.map((row) => [row.entry_date, row]));
-    selectedEntry = await getEntryForDate(profile.id, selected);
-    if (selectedEntry) byDate.set(selected, selectedEntry);
+    await loadSelectedDay();
     loading = false;
     status = "Private to you";
     paint();
@@ -145,11 +165,11 @@ export function renderJournal(root, { profile, onBackToday }) {
         <button type="button" class="cal-cell ${has ? "has-entry" : ""} ${
           isSelected ? "is-selected" : ""
         } ${isToday ? "is-today" : ""}" data-date="${key}" aria-label="${key}${
-          has ? `, ${done} of 7 done` : ""
+          has ? `, ${done} of ${STEPS.length} done` : ""
         }">
           <span class="cal-day">${day}</span>
           ${has ? `<span class="cal-dot" aria-hidden="true"></span>` : ""}
-          ${has ? `<span class="cal-mini">${done}/7</span>` : ""}
+          ${has ? `<span class="cal-mini">${done}/${STEPS.length}</span>` : ""}
         </button>
       `);
     }
@@ -160,11 +180,36 @@ export function renderJournal(root, { profile, onBackToday }) {
     root.querySelectorAll("[data-date]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         selected = btn.getAttribute("data-date");
-        selectedEntry = byDate.get(selected) || (await getEntryForDate(profile.id, selected));
-        if (selectedEntry) byDate.set(selected, selectedEntry);
+        await loadSelectedDay();
         paint();
       });
     });
+  }
+
+  async function paintPhotos() {
+    const wrap = root.querySelector("#day-photos");
+    if (!wrap) return;
+    const photos = selectedEntry?.photos || [];
+    if (!photos.length) {
+      wrap.innerHTML = "";
+      return;
+    }
+    try {
+      const signed = await signPhotoUrls(photos);
+      wrap.innerHTML = `
+        <p class="field-label">Photos from this day</p>
+        <div class="photo-thumbs">
+          ${signed
+            .filter((p) => p.url)
+            .map(
+              (p) =>
+                `<a href="${p.url}" target="_blank" rel="noopener"><img class="photo-thumb" src="${p.url}" alt="Photo from this day" loading="lazy" /></a>`
+            )
+            .join("")}
+        </div>`;
+    } catch {
+      wrap.innerHTML = "<p class='muted'>Photos could not load.</p>";
+    }
   }
 
   function paint() {
@@ -180,7 +225,8 @@ export function renderJournal(root, { profile, onBackToday }) {
       <nav class="app-nav" aria-label="Main">
         <button type="button" class="nav-btn" data-nav="today">Today</button>
         <button type="button" class="nav-btn is-active" data-nav="journal">Journal</button>
-        <button type="button" class="nav-btn" data-nav="signout">Sign out</button>
+        <button type="button" class="nav-btn" data-nav="progress">Progress</button>
+        <button type="button" class="nav-btn" data-nav="settings">Settings</button>
       </nav>
 
       <main class="shell">
@@ -202,8 +248,9 @@ export function renderJournal(root, { profile, onBackToday }) {
           <p class="eyebrow">Day entry</p>
           <h3>${formatShortDate(parseDateKey(selected))}</h3>
           <div class="day-summary">
-            ${loading ? "<p class='muted'>Loading…</p>" : summarizeEntry(selectedEntry)}
+            ${loading ? "<p class='muted'>Loading…</p>" : summarizeEntry(selectedEntry, selectedSessions)}
           </div>
+          <div id="day-photos"></div>
           <div class="field">
             <label for="day-notes">Extra notes for this day</label>
             <p class="field-hint">Add anything you want to remember. Saved to your private cloud journal.</p>
@@ -239,7 +286,10 @@ export function renderJournal(root, { profile, onBackToday }) {
       persistNotes();
     });
     root.querySelector("#back-today")?.addEventListener("click", () => onBackToday?.());
-    if (!loading) bindDayButtons();
+    if (!loading) {
+      bindDayButtons();
+      paintPhotos();
+    }
   }
 
   loadMonth().catch((err) => {

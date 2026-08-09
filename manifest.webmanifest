@@ -1,0 +1,18 @@
+{
+  "name": "Learn to Stay",
+  "short_name": "Stay",
+  "description": "A gentle one-step-at-a-time daily attention practice.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F7E8E4",
+  "theme_color": "#F7E8E4",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%23E8B4B8'/%3E%3Ccircle cx='50' cy='50' r='18' fill='%23FDF8F6'/%3E%3C/svg%3E",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

@@ -9,12 +9,12 @@
     <meta name="theme-color" content="#F7E8E4" />
     <meta
       name="description"
-      content="Learn to Stay — a gentle one-step-at-a-time daily attention practice."
+      content="Learn to Stay — a private one-step daily attention practice and journal."
     />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Learn to Stay" />
-    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="manifest" href="./manifest.webmanifest" />
     <title>Learn to Stay</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -22,80 +22,14 @@
       href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,560;9..144,700&family=Outfit:wght@300;400;500;600&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/styles.css" />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%23E8B4B8'/%3E%3Ccircle cx='50' cy='50' r='18' fill='%23FDF8F6'/%3E%3C/svg%3E" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%23E8B4B8'/%3E%3Ccircle cx='50' cy='50' r='18' fill='%23FDF8F6'/%3E%3C/svg%3E"
+    />
   </head>
   <body>
     <div class="atmosphere" aria-hidden="true"></div>
-
-    <header class="topbar">
-      <div class="brand-block">
-        <p class="brand">Learn to Stay</p>
-        <p class="date-line" id="date-line"></p>
-      </div>
-      <div class="progress-wrap" aria-label="Daily progress">
-        <div class="progress-track">
-          <div class="progress-fill" id="progress-fill"></div>
-        </div>
-        <p class="progress-label" id="progress-label">0 / 7</p>
-      </div>
-    </header>
-
-    <main class="shell">
-      <section class="hero-card" id="hero-card">
-        <p class="eyebrow">Daily practice</p>
-        <h1>The goal is not perfect calm.</h1>
-        <p class="lede">
-          Practice choosing where your attention goes.
-        </p>
-        <p class="mantra" aria-label="Practice mantra">
-          <span>Notice</span>
-          <span class="dot">→</span>
-          <span>Pause</span>
-          <span class="dot">→</span>
-          <span>Choose</span>
-          <span class="dot">→</span>
-          <span>Stay</span>
-        </p>
-        <button type="button" class="btn btn-primary" id="begin-btn">
-          Begin today
-        </button>
-      </section>
-
-      <ol class="steps" id="steps" hidden></ol>
-
-      <section class="complete-card" id="complete-card" hidden>
-        <p class="eyebrow">You returned</p>
-        <h2>That’s the practice.</h2>
-        <p class="lede">
-          Every return is a repetition. You’re training the ability to stay.
-        </p>
-        <blockquote class="rule">
-          I don’t have to be perfect. If I get distracted — I return.
-        </blockquote>
-        <button type="button" class="btn btn-ghost" id="review-btn">
-          Review my day
-        </button>
-      </section>
-    </main>
-
-    <footer class="footer" id="footer" hidden>
-      <button type="button" class="text-btn" id="reset-btn">
-        Start fresh for today
-      </button>
-    </footer>
-
-    <dialog class="modal" id="reset-dialog">
-      <form method="dialog" class="modal-card">
-        <h3>Start fresh?</h3>
-        <p>This clears today’s checks and notes on this device.</p>
-        <div class="modal-actions">
-          <button value="cancel" class="btn btn-ghost">Keep going</button>
-          <button value="confirm" class="btn btn-primary">Reset day</button>
-        </div>
-      </form>
-    </dialog>
-
-    <script type="module" src="js/app.js"></script>
+    <div id="app"></div>
+    <script type="module" src="/src/main.js"></script>
   </body>
 </html>

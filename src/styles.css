@@ -129,7 +129,314 @@ label {
 .shell {
   width: min(100%, 430px);
   margin: 0 auto;
-  padding: 1.1rem 1.1rem calc(5rem + var(--safe-bottom));
+  padding: 0.85rem 1.1rem calc(5rem + var(--safe-bottom));
+}
+
+.app-nav {
+  width: min(100%, 430px);
+  margin: 0.55rem auto 0;
+  padding: 0 1.1rem;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 0.4rem;
+}
+
+.nav-btn {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.55);
+  color: var(--ink-soft);
+  border-radius: 999px;
+  padding: 0.65rem 0.4rem;
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  min-height: 44px;
+}
+
+.nav-btn.is-active {
+  background: rgba(232, 180, 184, 0.35);
+  color: var(--ink);
+  border-color: rgba(201, 123, 132, 0.35);
+}
+
+.sync-hint {
+  margin: 0 0 0.75rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.sync-hint.is-error {
+  color: #a35353;
+}
+
+.auth-shell {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+}
+
+.auth-card,
+.panel-card {
+  width: min(100%, 420px);
+  background: var(--card);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(10px);
+  padding: 1.5rem 1.35rem 1.4rem;
+  animation: rise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.boot-card h1 {
+  font-size: 1.55rem;
+}
+
+.segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem;
+  margin: 1.25rem 0 1rem;
+  padding: 0.3rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px solid var(--line);
+}
+
+.seg-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  border-radius: 999px;
+  padding: 0.7rem;
+  min-height: 44px;
+  color: var(--ink-soft);
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.seg-btn.is-active {
+  background: linear-gradient(135deg, #e8b4b8 0%, #d88993 100%);
+  color: #fff;
+}
+
+.auth-form {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.field-hint {
+  margin: 0.2rem 0 0.55rem;
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+  font-weight: 300;
+}
+
+.field-label {
+  margin: 0;
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.form-error {
+  margin: 0.4rem 0 0.7rem;
+  padding: 0.75rem 0.85rem;
+  border-radius: 14px;
+  background: rgba(163, 83, 83, 0.1);
+  color: #8a3d3d;
+  font-size: 0.9rem;
+}
+
+.auth-footnote {
+  margin: 1rem 0 0;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+  font-weight: 300;
+  line-height: 1.45;
+}
+
+.ask-block {
+  margin-top: 0.95rem;
+  padding: 0.95rem 1rem;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.58);
+  border: 1px solid var(--line);
+}
+
+.ask {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.08rem;
+  line-height: 1.3;
+}
+
+.why {
+  margin: 0.55rem 0 0;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+  font-weight: 300;
+}
+
+.why span {
+  display: inline-block;
+  margin-right: 0.35rem;
+  font-size: 0.68rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--rose);
+  font-weight: 500;
+  vertical-align: middle;
+}
+
+.how-list {
+  margin: 0.9rem 0 0;
+  padding-left: 1.15rem;
+  color: var(--ink-soft);
+  font-size: 0.92rem;
+  font-weight: 300;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.panel-card + .panel-card {
+  margin-top: 0.85rem;
+}
+
+.cal-head {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.85rem;
+}
+
+.cal-head h2 {
+  text-align: center;
+  font-size: 1.25rem;
+}
+
+.icon-btn {
+  appearance: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.7);
+  color: var(--ink);
+  font-size: 1.4rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.25rem;
+  margin-bottom: 0.35rem;
+  text-align: center;
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.3rem;
+}
+
+.cal-cell {
+  appearance: none;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.35);
+  border-radius: 14px;
+  min-height: 52px;
+  padding: 0.35rem 0.2rem;
+  display: grid;
+  place-items: center;
+  gap: 0.1rem;
+  cursor: pointer;
+  color: var(--ink);
+}
+
+.cal-cell.is-empty {
+  background: transparent;
+  min-height: 52px;
+  pointer-events: none;
+}
+
+.cal-cell.has-entry {
+  background: rgba(232, 180, 184, 0.22);
+  border-color: rgba(201, 123, 132, 0.2);
+}
+
+.cal-cell.is-today {
+  box-shadow: inset 0 0 0 1.5px rgba(111, 143, 125, 0.55);
+}
+
+.cal-cell.is-selected {
+  background: linear-gradient(135deg, #e8b4b8 0%, #d88993 100%);
+  color: #fff;
+  border-color: transparent;
+}
+
+.cal-day {
+  font-weight: 500;
+  font-size: 0.95rem;
+}
+
+.cal-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--rose);
+}
+
+.cal-cell.is-selected .cal-dot {
+  background: #fff;
+}
+
+.cal-mini {
+  font-size: 0.62rem;
+  opacity: 0.85;
+}
+
+.day-card h3 {
+  margin-top: 0.2rem;
+}
+
+.day-summary {
+  margin-top: 0.9rem;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.day-summary p {
+  margin: 0;
+}
+
+.journal-step {
+  font-size: 0.92rem;
+}
+
+.journal-qa {
+  margin-top: 0.35rem;
+  padding: 0.75rem 0.85rem;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px solid var(--line);
+}
+
+.muted {
+  color: var(--ink-soft);
+  font-weight: 300;
+  font-size: 0.92rem;
 }
 
 .hero-card,

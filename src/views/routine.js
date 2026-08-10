@@ -13,6 +13,10 @@ import {
   secondsForStep,
 } from "../lib/sessions.js";
 import { durationsForStep } from "../lib/settings.js";
+import {
+  hasPilatesProgram,
+  pilatesProgramKey,
+} from "../lib/pilates.js";
 import { uploadProofPhoto, signPhotoUrls } from "../lib/photos.js";
 import { playStepChime, playDayChime, playTimerDone } from "../lib/sound.js";
 import { celebrate, bunnySvg } from "../lib/bunny.js";
@@ -125,9 +129,43 @@ export function renderRoutine(root, {
     }
 
     for (const conf of step.confirmations || []) {
+      if (
+        conf.key === "usedLockedProgram" &&
+        !hasPilatesProgram(settings.pilatesProgram)
+      ) {
+        continue;
+      }
       if (!getAnswer(conf.key)) return false;
     }
     return true;
+  }
+
+  function pilatesProgramHtml(step) {
+    if (step.id !== "pilates") return "";
+    const program = settings.pilatesProgram;
+    if (!hasPilatesProgram(program)) {
+      return `
+        <div class="soft-box">
+          <p class="quote">Lock your Pilates program first</p>
+          <p class="field-hint">Settings → My Pilates program. Same video every day is how mastery is tracked. Until it’s locked, this step still works — but it won’t count toward your same-program streak.</p>
+          <button type="button" class="btn btn-ghost" data-nav="settings">Open Settings</button>
+        </div>`;
+    }
+    return `
+      <div class="soft-box pilates-lock">
+        <p class="field-label">Today’s locked program</p>
+        <p class="quote">${escapeHtml(program.name)}</p>
+        ${
+          program.url
+            ? `<div class="helper-row">
+                <a class="link-chip" href="${escapeHtml(
+                  program.url
+                )}" target="_blank" rel="noopener noreferrer">Open my program ↗</a>
+              </div>`
+            : `<p class="field-hint">No link saved — open the same video you always use.</p>`
+        }
+        <p class="field-hint">Stay with this one. Switching videos is a form of switching attention.</p>
+      </div>`;
   }
 
   // ---------- timer engine (wall-clock, reload-safe) ----------
@@ -504,6 +542,7 @@ export function renderRoutine(root, {
               .join("")}</ul>`
           : ""
       }
+      ${pilatesProgramHtml(step)}
       ${
         step.links
           ? `<div class="helper-row">${step.links
@@ -520,6 +559,11 @@ export function renderRoutine(root, {
       ${renderField(step)}
       ${photoSectionHtml(step)}
       ${(step.confirmations || [])
+        .filter(
+          (conf) =>
+            conf.key !== "usedLockedProgram" ||
+            hasPilatesProgram(settings.pilatesProgram)
+        )
         .map(
           (conf) => `
           <label class="subcheck">
@@ -725,6 +769,19 @@ export function renderRoutine(root, {
         const stepId = btn.getAttribute("data-complete");
         const step = STEPS.find((s) => s.id === stepId);
         if (!step || !canComplete(step)) return;
+
+        if (
+          stepId === "pilates" &&
+          getAnswer("usedLockedProgram") &&
+          hasPilatesProgram(settings.pilatesProgram)
+        ) {
+          state.answers = {
+            ...state.answers,
+            pilatesProgramKey: pilatesProgramKey(settings.pilatesProgram),
+            pilatesProgramName: settings.pilatesProgram.name,
+          };
+        }
+
         state.completed = { ...state.completed, [stepId]: true };
         persist();
         if (isDayComplete()) {

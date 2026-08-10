@@ -1,9 +1,12 @@
 import { supabase } from "./supabase.js";
+import { emptyPilatesProgram, normalizePilatesProgram } from "./pilates.js";
 
 export const DEFAULT_SETTINGS = {
   soundOn: true,
   /** Extra timer durations in minutes, added to every timed step. */
   customDurations: [],
+  /** Locked Pilates program — same one every day for mastery. */
+  pilatesProgram: emptyPilatesProgram(),
 };
 
 export function withDefaults(settings = {}) {
@@ -13,6 +16,9 @@ export function withDefaults(settings = {}) {
     customDurations: Array.isArray(settings.customDurations)
       ? settings.customDurations.filter((n) => Number.isFinite(n) && n > 0 && n <= 240)
       : [],
+    pilatesProgram: normalizePilatesProgram(
+      settings.pilatesProgram || emptyPilatesProgram()
+    ),
   };
 }
 

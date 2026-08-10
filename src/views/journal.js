@@ -59,6 +59,13 @@ function summarizeEntry(entry, sessions) {
       );
       if (text) bits.push(`<p class="muted journal-indent">${escapeHtml(text)}</p>`);
     }
+    if (step.id === "pilates" && answers.pilatesProgramName) {
+      bits.push(
+        `<p class="muted journal-indent">Program: ${escapeHtml(
+          answers.pilatesProgramName
+        )}</p>`
+      );
+    }
   }
 
   const checkbacks = Number(answers.phoneAwayCheckbacks || 0);

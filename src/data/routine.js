@@ -36,18 +36,12 @@ export const STEPS = [
     number: 2,
     phase: "Morning — start slow",
     title: "Pilates — 10–20 minutes",
-    ask: "Can you stay with one familiar routine until it ends?",
-    why: "Finishing one body practice builds the muscle of staying, not switching.",
+    ask: "Can you stay with your same saved Pilates program until it ends?",
+    why: "Repeating one familiar routine — not hunting a new video — is the mastery practice. Novelty is often a hidden form of switching.",
     how: [
-      "Use the same program or instructor when you can.",
+      "Open your saved program (set once in Settings) and stay with that same video.",
       "Move slowly. Breathe. Notice your body.",
-      "If you want to stop or check your phone: notice the urge, then return.",
-    ],
-    links: [
-      {
-        label: "Open YouTube Pilates",
-        href: "https://www.youtube.com/results?search_query=pilates+10+minutes+beginner",
-      },
+      "If you want to stop, switch videos, or check your phone: notice the urge, then return.",
     ],
     minSeconds: 600,
     timerPresets: [10, 15, 20, 30],
@@ -57,6 +51,10 @@ export const STEPS = [
       {
         key: "stayedWithRoutine",
         label: "I stayed with one routine until it ended",
+      },
+      {
+        key: "usedLockedProgram",
+        label: "I did my saved Pilates program — not a new random video",
       },
     ],
     completeLabel: "Pilates complete",

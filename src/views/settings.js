@@ -1,9 +1,20 @@
 import { escapeHtml } from "../lib/dom.js";
 import { saveSettings } from "../lib/settings.js";
 import { setSoundEnabled } from "../lib/sound.js";
+import {
+  PILATES_RECOMMENDATION,
+  hasPilatesProgram,
+  normalizePilatesProgram,
+  pilatesProgramKey,
+} from "../lib/pilates.js";
+import { todayKey } from "../lib/dates.js";
 
 export function renderSettings(root, { profile, settings, onSettingsChange, onSignOut }) {
-  let current = { ...settings, customDurations: [...settings.customDurations] };
+  let current = {
+    ...settings,
+    customDurations: [...settings.customDurations],
+    pilatesProgram: normalizePilatesProgram(settings.pilatesProgram),
+  };
   let status = "";
 
   async function persist() {
@@ -40,6 +51,55 @@ export function renderSettings(root, { profile, settings, onSettingsChange, onSi
       .join("");
   }
 
+  function pilatesHtml() {
+    const program = current.pilatesProgram;
+    const locked = hasPilatesProgram(program);
+    return `
+      <p class="field-hint">
+        Lock one program and repeat it. Mastery here means staying with the familiar —
+        not collecting new workouts.
+      </p>
+      <div class="soft-box">
+        <p class="field-label">Recommended for this practice</p>
+        <p class="quote">${escapeHtml(PILATES_RECOMMENDATION.name)}</p>
+        <p class="field-hint">${escapeHtml(PILATES_RECOMMENDATION.why)}</p>
+        <button type="button" class="btn btn-ghost" id="use-pilates-rec">
+          Use this recommendation
+        </button>
+      </div>
+      <div class="field">
+        <label for="pilates-name">Program name</label>
+        <input id="pilates-name" maxlength="120" value="${escapeHtml(
+          program.name
+        )}" placeholder="e.g. Move with Nicole — 10 min beginner" />
+      </div>
+      <div class="field">
+        <label for="pilates-url">Video / program link</label>
+        <input id="pilates-url" type="url" maxlength="500" value="${escapeHtml(
+          program.url
+        )}" placeholder="Paste the exact YouTube link of ONE video" />
+        <p class="field-hint">Paste the specific video URL, not a search page — so you open the same one every day.</p>
+      </div>
+      ${
+        locked
+          ? `<p class="field-hint">Locked since ${escapeHtml(
+              program.lockedAt || "today"
+            )}. Changing the name or link starts a new mastery streak.</p>`
+          : `<p class="muted">No program locked yet — save one to start tracking.</p>`
+      }
+      <div class="step-actions">
+        <button type="button" class="btn btn-primary" id="save-pilates-btn">
+          ${locked ? "Update locked program" : "Lock this program"}
+        </button>
+        ${
+          locked
+            ? `<button type="button" class="btn btn-ghost" id="clear-pilates-btn">Clear program</button>`
+            : ""
+        }
+      </div>
+    `;
+  }
+
   function paint() {
     root.innerHTML = `
       <header class="topbar">
@@ -58,6 +118,12 @@ export function renderSettings(root, { profile, settings, onSettingsChange, onSi
       </nav>
 
       <main class="shell">
+        <section class="panel-card">
+          <p class="eyebrow">Pilates mastery</p>
+          <h3>My Pilates program</h3>
+          ${pilatesHtml()}
+        </section>
+
         <section class="panel-card">
           <p class="eyebrow">Timers</p>
           <h3>Custom timer lengths</h3>
@@ -89,6 +155,50 @@ export function renderSettings(root, { profile, settings, onSettingsChange, onSi
         </section>
       </main>
     `;
+
+    root.querySelector("#use-pilates-rec")?.addEventListener("click", () => {
+      root.querySelector("#pilates-name").value = PILATES_RECOMMENDATION.name;
+      root.querySelector("#pilates-url").value = PILATES_RECOMMENDATION.url;
+      status = "Recommendation filled in — paste the exact video link when you pick one, then lock.";
+      paintStatus();
+    });
+
+    root.querySelector("#save-pilates-btn")?.addEventListener("click", () => {
+      const name = root.querySelector("#pilates-name").value.trim();
+      const url = root.querySelector("#pilates-url").value.trim();
+      if (!name) {
+        status = "Give the program a name first.";
+        paintStatus();
+        return;
+      }
+      const next = { name, url, lockedAt: todayKey() };
+      const changed =
+        pilatesProgramKey(next) !== pilatesProgramKey(current.pilatesProgram);
+      if (
+        changed &&
+        hasPilatesProgram(current.pilatesProgram) &&
+        !window.confirm(
+          "Changing your locked program starts a new mastery streak. Keep going?"
+        )
+      ) {
+        return;
+      }
+      current.pilatesProgram = {
+        ...next,
+        lockedAt: changed
+          ? todayKey()
+          : current.pilatesProgram.lockedAt || todayKey(),
+      };
+      persist();
+      paint();
+    });
+
+    root.querySelector("#clear-pilates-btn")?.addEventListener("click", () => {
+      if (!window.confirm("Clear the locked Pilates program?")) return;
+      current.pilatesProgram = normalizePilatesProgram({});
+      persist();
+      paint();
+    });
 
     root.querySelector("#add-duration-btn").addEventListener("click", () => {
       const input = root.querySelector("#new-duration");

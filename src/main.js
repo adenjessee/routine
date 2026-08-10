@@ -104,7 +104,7 @@ async function paint() {
   }
 
   if (screen === "progress") {
-    renderProgress(app, { profile });
+    renderProgress(app, { profile, settings });
     return;
   }
 

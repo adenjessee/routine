@@ -5,8 +5,13 @@ import { listSessionsInRange } from "../lib/sessions.js";
 import { computeMetrics, barChartSvg } from "../lib/metrics.js";
 import { formatMinutes } from "../lib/text.js";
 import { bunnySvg } from "../lib/bunny.js";
+import {
+  computePilatesStreak,
+  hasPilatesProgram,
+} from "../lib/pilates.js";
 
 const RANGE_DAYS = 30;
+const PILATES_HISTORY_DAYS = 180;
 
 function rangeKeys() {
   const to = new Date();
@@ -36,7 +41,7 @@ function continuousSeries(days, fromKey, toKey, pick) {
   return out;
 }
 
-export function renderProgress(root, { profile }) {
+export function renderProgress(root, { profile, settings }) {
   root.innerHTML = `
     <header class="topbar">
       <div class="brand-block">
@@ -59,13 +64,58 @@ export function renderProgress(root, { profile }) {
   `;
 
   const { fromKey, toKey } = rangeKeys();
+  const pilatesFrom = (() => {
+    const from = new Date();
+    from.setDate(from.getDate() - (PILATES_HISTORY_DAYS - 1));
+    return `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, "0")}-${String(
+      from.getDate()
+    ).padStart(2, "0")}`;
+  })();
 
   Promise.all([
     listSessionsInRange(profile.id, fromKey, toKey),
     listEntriesInRange(profile.id, fromKey, toKey),
+    listEntriesInRange(profile.id, pilatesFrom, toKey),
   ])
-    .then(([sessions, entries]) => {
+    .then(([sessions, entries, pilatesEntries]) => {
       const metrics = computeMetrics(sessions, entries);
+      const pilates = computePilatesStreak(
+        pilatesEntries,
+        settings?.pilatesProgram,
+        todayKey()
+      );
+      const pilatesHtml = hasPilatesProgram(settings?.pilatesProgram)
+        ? `<section class="panel-card">
+            <p class="eyebrow">Pilates mastery</p>
+            <h3>${escapeHtml(settings.pilatesProgram.name)}</h3>
+            <div class="stat-grid">
+              <div class="stat">
+                <p class="stat-value">${pilates.current}</p>
+                <p class="stat-label">days in a row</p>
+              </div>
+              <div class="stat">
+                <p class="stat-value">${pilates.best}</p>
+                <p class="stat-label">best streak</p>
+              </div>
+              <div class="stat">
+                <p class="stat-value">${pilates.daysWithProgram}</p>
+                <p class="stat-label">total days on this program</p>
+              </div>
+              <div class="stat">
+                <p class="stat-value">${escapeHtml(
+                  settings.pilatesProgram.lockedAt || "—"
+                )}</p>
+                <p class="stat-label">locked since</p>
+              </div>
+            </div>
+            <p class="field-hint">A missed day resets the row count — total days still accumulate. Changing the locked program starts a new mastery track.</p>
+          </section>`
+        : `<section class="panel-card">
+            <p class="eyebrow">Pilates mastery</p>
+            <h3>No program locked yet</h3>
+            <p class="field-hint">Settings → My Pilates program. Lock one video, repeat it, and watch how long you can stay with the same routine.</p>
+            <button type="button" class="btn btn-ghost" data-nav="settings">Lock a program</button>
+          </section>`;
       const focusSeries = continuousSeries(
         metrics.days,
         fromKey,
@@ -122,6 +172,8 @@ export function renderProgress(root, { profile }) {
           </div>
           ${trendHtml}
         </section>
+
+        ${pilatesHtml}
 
         <section class="panel-card">
           <p class="eyebrow">Focus minutes per day</p>

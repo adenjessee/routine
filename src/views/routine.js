@@ -6,6 +6,7 @@ import {
   loadActiveTimer,
   saveActiveTimer,
   startActiveTimer,
+  registerCheckback,
   remainingSeconds,
   elapsedSeconds,
   recordSession,
@@ -38,6 +39,18 @@ export function renderRoutine(root, {
   let tickHandle = null;
   let pauseHandle = null;
   let recordingTimer = false;
+
+  function isPhoneAwayRunning() {
+    if (!activeTimer) return false;
+    const step = STEPS.find((s) => s.id === activeTimer.stepId);
+    return Boolean(step?.phoneAway);
+  }
+
+  function totalCheckbacksToday() {
+    const saved = Number(state.answers.phoneAwayCheckbacks || 0);
+    const live = isPhoneAwayRunning() ? activeTimer.checkbacks || 0 : 0;
+    return saved + live;
+  }
 
   const persist = debounce(async () => {
     try {
@@ -130,17 +143,32 @@ export function renderRoutine(root, {
     if (!activeTimer || recordingTimer) return;
     recordingTimer = true;
     const timer = activeTimer;
+    const wasPhoneAway = STEPS.find((s) => s.id === timer.stepId)?.phoneAway;
     activeTimer = null;
     saveActiveTimer(null);
     stopTicking();
     try {
       const session = await recordSession(profile.id, todayKey(), timer, completed);
       sessionsToday = [...sessionsToday, session];
+
+      if (wasPhoneAway && timer.checkbacks) {
+        const prev = Number(state.answers.phoneAwayCheckbacks || 0);
+        state.answers = {
+          ...state.answers,
+          phoneAwayCheckbacks: prev + timer.checkbacks,
+        };
+        persist();
+      }
+
       if (completed) playTimerDone();
+      const checkNote =
+        wasPhoneAway && timer.checkbacks
+          ? ` · ${timer.checkbacks} urge${timer.checkbacks === 1 ? "" : "s"} noticed`
+          : "";
       updateSyncHint(
         completed
-          ? "Timer finished — time recorded."
-          : `Stopped early — ${formatMinutes(session.actual_seconds)} still recorded.`
+          ? `${wasPhoneAway ? "Phone-free stretch" : "Timer"} finished — time recorded${checkNote}.`
+          : `Stopped early — ${formatMinutes(session.actual_seconds)} still recorded${checkNote}.`
       );
     } catch (err) {
       updateSyncHint(err.message || "Could not record the session", true);
@@ -158,19 +186,60 @@ export function renderRoutine(root, {
         finishTimer(true);
         return;
       }
-      updateTimerBar();
-      refreshActiveControls();
+      if (isPhoneAwayRunning()) updatePhoneAwayLiveUi();
+      else {
+        updateTimerBar();
+        refreshActiveControls();
+      }
     }, 1000);
   }
 
   function startTimer(stepId, minutes) {
     if (activeTimer) return; // one timer at a time — that's the point
-    activeTimer = startActiveTimer(stepId, Math.round(minutes * 60));
+    const step = STEPS.find((s) => s.id === stepId);
+    if (step?.phoneAway && !getAnswer("phoneAwayReady")) {
+      updateSyncHint(
+        "Put the phone out of reach first, then check the box under the timer options.",
+        true
+      );
+      return;
+    }
+    activeTimer = startActiveTimer(stepId, Math.round(minutes * 60), {
+      phoneAway: Boolean(step?.phoneAway),
+    });
     startTicking();
     paint();
   }
 
+  function notePhoneAwayCheckback() {
+    if (!isPhoneAwayRunning()) return;
+    // Ignore the moment right after starting (user still putting phone down).
+    if (elapsedSeconds(activeTimer) < 8) return;
+    activeTimer = registerCheckback(activeTimer);
+    updatePhoneAwayLiveUi();
+  }
+
+  function updatePhoneAwayLiveUi() {
+    const clock = root.querySelector(".phone-away-clock");
+    if (clock && activeTimer) {
+      clock.textContent = formatClock(remainingSeconds(activeTimer));
+    }
+    const count = root.querySelector("#away-checkback-count");
+    if (count && activeTimer) {
+      const n = activeTimer.checkbacks || 0;
+      count.textContent =
+        n === 0
+          ? "No early opens yet — leave the phone alone if you can."
+          : `${n} early open${n === 1 ? "" : "s"} noticed. Each one is a practice of returning.`;
+    }
+    updateTimerBar();
+  }
+
   function updateTimerBar() {
+    if (isPhoneAwayRunning()) {
+      updatePhoneAwayLiveUi();
+      return;
+    }
     const bar = root.querySelector("#timer-bar");
     if (!bar || !activeTimer) return;
     const display = bar.querySelector(".timer-bar-clock");
@@ -178,7 +247,7 @@ export function renderRoutine(root, {
   }
 
   function timerBarHtml() {
-    if (!activeTimer) return "";
+    if (!activeTimer || isPhoneAwayRunning()) return "";
     const step = STEPS.find((s) => s.id === activeTimer.stepId);
     return `
       <div class="timer-bar" id="timer-bar" role="timer" aria-live="off">
@@ -189,6 +258,46 @@ export function renderRoutine(root, {
         <button type="button" class="btn-small" id="stop-timer-btn">Stop early</button>
       </div>`;
   }
+
+  function phoneAwayRunningHtml() {
+    const n = activeTimer?.checkbacks || 0;
+    return `
+      <li class="step is-active phone-away-card">
+        <div class="step-body phone-away-body">
+          <div class="hero-bunny">${bunnySvg(96)}</div>
+          <p class="eyebrow">Phone-free stretch</p>
+          <h2 class="phone-away-clock">${formatClock(remainingSeconds(activeTimer))}</h2>
+          <p class="ask">You’re looking at the phone.</p>
+          <p class="why"><span>Practice</span> Notice the urge. Put it back. The timer keeps running either way.</p>
+          <p class="field-hint" id="away-checkback-count">
+            ${
+              n === 0
+                ? "No early opens yet — leave the phone alone if you can."
+                : `${n} early open${n === 1 ? "" : "s"} noticed. Each one is a practice of returning.`
+            }
+          </p>
+          <div class="step-actions">
+            <button type="button" class="btn btn-primary" id="put-back-btn">
+              Put it back · keep timer running
+            </button>
+            <button type="button" class="btn btn-ghost" id="stop-away-btn">
+              Stop early
+            </button>
+          </div>
+          <p class="field-hint gate-hint">
+            The most effective version: phone in another room, this screen closed, come back when the chime finishes.
+          </p>
+        </div>
+      </li>`;
+  }
+
+  function onVisibilityChange() {
+    if (document.visibilityState === "visible") {
+      notePhoneAwayCheckback();
+    }
+  }
+
+  document.addEventListener("visibilitychange", onVisibilityChange);
 
   // If a timer was running and finished while the app was closed, honor it.
   if (activeTimer && remainingSeconds(activeTimer) <= 0) {
@@ -204,6 +313,7 @@ export function renderRoutine(root, {
     const recorded = recordedSecondsFor(step.id);
     const pct = Math.min(100, Math.round((recorded / step.minSeconds) * 100));
     const met = recorded >= step.minSeconds;
+    const checkbacks = step.phoneAway ? totalCheckbacksToday() : 0;
     return `
       <div class="record-progress ${met ? "is-met" : ""}">
         <div class="record-track"><div class="record-fill" style="width:${pct}%"></div></div>
@@ -212,17 +322,23 @@ export function renderRoutine(root, {
             ? `Recorded: ${formatMinutes(recorded)} — minimum met ✓`
             : `Recorded today: ${formatMinutes(recorded)} of ${formatMinutes(step.minSeconds)} needed`}
         </p>
+        ${
+          step.phoneAway
+            ? `<p class="field-hint">Early opens noticed today: <strong>${checkbacks}</strong> — lower over time is real progress.</p>`
+            : ""
+        }
       </div>`;
   }
 
   function timerChipsHtml(step) {
     const durations = durationsForStep(step, settings);
     if (!durations.length && !step.pauseTimer) return "";
+    const ready = !step.phoneAway || Boolean(getAnswer("phoneAwayReady"));
     const chips = durations
       .map(
         (min) =>
           `<button type="button" class="timer-chip" data-start-timer="${step.id}" data-minutes="${min}" ${
-            activeTimer ? "disabled" : ""
+            activeTimer || !ready ? "disabled" : ""
           }>${min} min</button>`
       )
       .join("");
@@ -231,14 +347,24 @@ export function renderRoutine(root, {
           activeTimer ? "disabled" : ""
         }>${step.pauseTimer.label}</button>`
       : "";
+    const commitment = step.phoneAway
+      ? `<label class="subcheck">
+          <input type="checkbox" data-away-ready ${
+            getAnswer("phoneAwayReady") ? "checked" : ""
+          } />
+          <span>My phone is already out of reach — not in my hand</span>
+        </label>`
+      : "";
+    const hint = step.phoneAway
+      ? `<p class="field-hint">Check the box, start a timer, then leave this app. Opening it early is logged as an urge — not a failure. Time keeps counting with the screen off.</p>`
+      : durations.length
+        ? `<p class="field-hint">Pick a length and let it run — time only counts while the timer is running. Add your own lengths in Settings.</p>`
+        : "";
     return `
+      ${commitment}
       <div class="helper-row">${chips}${pause}</div>
       ${step.pauseTimer ? `<div class="timer-panel" data-pause-panel><p class="timer-display">00:00</p><p class="timer-hint"></p></div>` : ""}
-      ${
-        durations.length
-          ? `<p class="field-hint">Pick a length and let it run — time only counts while the timer is running. Add your own lengths in Settings.</p>`
-          : ""
-      }`;
+      ${hint}`;
   }
 
   function photoSectionHtml(step) {
@@ -467,6 +593,24 @@ export function renderRoutine(root, {
 
     complete.hidden = true;
     stepsRoot.hidden = false;
+
+    // During the phone-free timer, take over the screen — browsing the checklist
+    // would defeat the practice.
+    if (isPhoneAwayRunning()) {
+      stepsRoot.innerHTML = phoneAwayRunningHtml();
+      root.querySelector("#put-back-btn")?.addEventListener("click", () => {
+        notePhoneAwayCheckback();
+        updateSyncHint("Timer still running. Put the phone away and leave this screen.");
+      });
+      root.querySelector("#stop-away-btn")?.addEventListener("click", () => {
+        const ok = window.confirm(
+          "Stop the phone-free stretch early? Whatever time you already protected will still be recorded."
+        );
+        if (ok) finishTimer(false);
+      });
+      return;
+    }
+
     const activeIndex = firstIncompleteIndex();
 
     stepsRoot.innerHTML = STEPS.map((step, index) => {
@@ -591,6 +735,16 @@ export function renderRoutine(root, {
           celebrate("step");
         }
         paint();
+      });
+    });
+
+    root.querySelectorAll("[data-away-ready]").forEach((input) => {
+      input.addEventListener("change", () => {
+        setAnswer("phoneAwayReady", input.checked);
+        // Re-enable timer chips without a full re-render of the step.
+        root.querySelectorAll("[data-start-timer]").forEach((btn) => {
+          btn.disabled = Boolean(activeTimer) || !input.checked;
+        });
       });
     });
 
@@ -789,6 +943,7 @@ export function renderRoutine(root, {
     destroy() {
       stopTicking();
       if (pauseHandle) clearInterval(pauseHandle);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     },
   };
 }

@@ -61,6 +61,13 @@ function summarizeEntry(entry, sessions) {
     }
   }
 
+  const checkbacks = Number(answers.phoneAwayCheckbacks || 0);
+  if (checkbacks > 0 || completed["morning-phone"]) {
+    bits.push(
+      `<p class="muted journal-indent">Phone-free early opens noticed: ${checkbacks}</p>`
+    );
+  }
+
   for (const field of EVENING_TEXT_FIELDS) {
     const val = String(answers[field.key] || "").trim();
     if (val) {

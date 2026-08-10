@@ -800,6 +800,35 @@ label {
   margin-bottom: 0.75rem;
 }
 
+/* ---------- phone-away focus mode ---------- */
+
+.phone-away-card {
+  border-color: rgba(201, 123, 132, 0.35);
+}
+
+.phone-away-body {
+  text-align: center;
+  padding: 1.4rem 1.2rem 1.5rem !important;
+  border-top: none !important;
+}
+
+.phone-away-clock {
+  margin: 0.35rem 0 0.75rem;
+  font-family: var(--font-display);
+  font-size: clamp(2.6rem, 12vw, 3.4rem);
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.phone-away-body .ask {
+  margin-top: 0.25rem;
+}
+
+.phone-away-body .step-actions {
+  margin-top: 1.25rem;
+}
+
 .hero-card,
 .complete-card,
 .step {

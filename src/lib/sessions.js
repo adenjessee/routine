@@ -25,14 +25,36 @@ export function saveActiveTimer(timer) {
   localStorage.setItem(ACTIVE_KEY, JSON.stringify(timer));
 }
 
-export function startActiveTimer(stepId, plannedSeconds) {
+export function startActiveTimer(stepId, plannedSeconds, extras = {}) {
   const timer = {
     stepId,
     plannedSeconds,
     startedAt: Date.now(),
+    checkbacks: 0,
+    lastCheckbackAt: null,
+    ...extras,
   };
   saveActiveTimer(timer);
   return timer;
+}
+
+/**
+ * Record that the user looked at the app during a phone-away timer.
+ * Debounced: one checkback per 60s so a flurry of unlocks isn't inflated.
+ */
+export function registerCheckback(timer) {
+  if (!timer) return timer;
+  const now = Date.now();
+  if (timer.lastCheckbackAt && now - timer.lastCheckbackAt < 60_000) {
+    return timer;
+  }
+  const next = {
+    ...timer,
+    checkbacks: (timer.checkbacks || 0) + 1,
+    lastCheckbackAt: now,
+  };
+  saveActiveTimer(next);
+  return next;
 }
 
 export function elapsedSeconds(timer) {

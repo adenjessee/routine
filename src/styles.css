@@ -720,6 +720,22 @@ label {
   font-weight: 400;
 }
 
+.verdict-card {
+  text-align: center;
+}
+
+.verdict-card.is-up {
+  border-color: rgba(111, 143, 125, 0.35);
+}
+
+.verdict-card.is-gentle {
+  border-color: rgba(201, 123, 132, 0.28);
+}
+
+.verdict-card h2 {
+  margin-top: 0.25rem;
+}
+
 .bar-chart {
   width: 100%;
   height: 84px;
@@ -990,11 +1006,19 @@ h3 {
 }
 
 .step.is-done {
-  opacity: 0.78;
+  opacity: 0.88;
 }
 
-.step.is-done .step-body {
+.step.is-done.is-active {
+  opacity: 1;
+}
+
+.step.is-done .step-body:not(.redo-body) {
   display: none;
+}
+
+.step.is-done .redo-body {
+  display: block;
 }
 
 .step.is-active {
@@ -1029,6 +1053,15 @@ h3 {
 
 .step.is-done .step-header {
   cursor: pointer;
+}
+
+.step-header:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.redo-body .btn {
+  margin-top: 0.35rem;
 }
 
 .step-index {

@@ -24,7 +24,6 @@ function rangeKeys() {
   return { fromKey: key(from), toKey: key(to) };
 }
 
-/** Fill a continuous day series so charts show gaps honestly. */
 function continuousSeries(days, fromKey, toKey, pick) {
   const map = new Map(days.map((d) => [d.date, d]));
   const out = [];
@@ -46,7 +45,7 @@ export function renderProgress(root, { profile, settings }) {
     <header class="topbar">
       <div class="brand-block">
         <p class="brand">Progress</p>
-        <p class="date-line">Last ${RANGE_DAYS} days · honest numbers only</p>
+        <p class="date-line">Your dashboard · last ${RANGE_DAYS} days</p>
       </div>
     </header>
 
@@ -84,6 +83,36 @@ export function renderProgress(root, { profile, settings }) {
         settings?.pilatesProgram,
         todayKey()
       );
+
+      const focusSeries = continuousSeries(
+        metrics.days,
+        fromKey,
+        toKey,
+        (d) => d?.focusSeconds || 0
+      );
+      const wordSeries = continuousSeries(
+        metrics.days,
+        fromKey,
+        toKey,
+        (d) => d?.reflectionWords || 0
+      );
+      const stepSeries = continuousSeries(
+        metrics.days,
+        fromKey,
+        toKey,
+        (d) => d?.stepsCompleted || 0
+      );
+      const checkbackSeries = continuousSeries(
+        metrics.days,
+        fromKey,
+        toKey,
+        (d) => d?.checkbacks || 0
+      );
+
+      const verdict = metrics.verdict;
+      const stay = metrics.stayTrend;
+      const pulls = metrics.checkbackTrend;
+
       const pilatesHtml = hasPilatesProgram(settings?.pilatesProgram)
         ? `<section class="panel-card">
             <p class="eyebrow">Pilates mastery</p>
@@ -108,50 +137,29 @@ export function renderProgress(root, { profile, settings }) {
                 <p class="stat-label">locked since</p>
               </div>
             </div>
-            <p class="field-hint">A missed day resets the row count — total days still accumulate. Changing the locked program starts a new mastery track.</p>
+            <p class="field-hint">Missed day resets the row count; total days still accumulate.</p>
           </section>`
         : `<section class="panel-card">
             <p class="eyebrow">Pilates mastery</p>
             <h3>No program locked yet</h3>
-            <p class="field-hint">Settings → My Pilates program. Lock one video, repeat it, and watch how long you can stay with the same routine.</p>
+            <p class="field-hint">Settings → My Pilates program. Lock one video and watch how long you stay with it.</p>
             <button type="button" class="btn btn-ghost" data-nav="settings">Lock a program</button>
           </section>`;
-      const focusSeries = continuousSeries(
-        metrics.days,
-        fromKey,
-        toKey,
-        (d) => d?.focusSeconds || 0
-      );
-      const wordSeries = continuousSeries(
-        metrics.days,
-        fromKey,
-        toKey,
-        (d) => d?.reflectionWords || 0
-      );
-      const stepSeries = continuousSeries(
-        metrics.days,
-        fromKey,
-        toKey,
-        (d) => d?.stepsCompleted || 0
-      );
-
-      const trend = metrics.stayTrend;
-      const trendHtml = trend
-        ? trend.improving
-          ? `<p class="trend is-up">Your longest stays are getting longer: about ${formatMinutes(
-              trend.early
-            )} early in this period, ${formatMinutes(trend.late)} recently. That is the skill growing.</p>`
-          : `<p class="trend">Recent stays are a bit shorter than earlier ones (${formatMinutes(
-              trend.late
-            )} vs ${formatMinutes(
-              trend.early
-            )}). Not a failure — just information. Tomorrow is one more return.</p>`
-        : `<p class="trend">Once you have a few more timed sessions, a trend appears here.</p>`;
 
       root.querySelector("#progress-loading").remove();
       root.querySelector("#progress-content").innerHTML = `
+        <section class="panel-card verdict-card is-${escapeHtml(verdict.tone)}">
+          <div class="stat-bunny">${bunnySvg(
+            72,
+            verdict.tone === "up" ? "cheer" : "happy"
+          )}</div>
+          <p class="eyebrow">How it’s going</p>
+          <h2>${escapeHtml(verdict.title)}</h2>
+          <p class="lede">${escapeHtml(verdict.body)}</p>
+          <p class="field-hint">Not a grade. Just a plain-language read of your recorded minutes and pulls.</p>
+        </section>
+
         <section class="panel-card stat-hero">
-          <div class="stat-bunny">${bunnySvg(72, metrics.daysPracticed ? "cheer" : "happy")}</div>
           <div class="stat-grid">
             <div class="stat">
               <p class="stat-value">${metrics.daysPracticed}</p>
@@ -170,7 +178,56 @@ export function renderProgress(root, { profile, settings }) {
               <p class="stat-label">full practice days</p>
             </div>
           </div>
-          ${trendHtml}
+          ${
+            stay
+              ? stay.improving
+                ? `<p class="trend is-up">Longest stays: ${formatMinutes(
+                    stay.early
+                  )} → ${formatMinutes(stay.late)} — getting longer.</p>`
+                : `<p class="trend">Longest stays: ${formatMinutes(
+                    stay.early
+                  )} → ${formatMinutes(stay.late)}. Softer lately — still data.</p>`
+              : `<p class="trend">Do a few more timed sessions to unlock a stay-length trend.</p>`
+          }
+        </section>
+
+        <section class="panel-card">
+          <p class="eyebrow">Pulls & returns</p>
+          <h3>Things that used to look like “mistakes”</h3>
+          <p class="field-hint">These are practice reps. Lower over time is the win — not zero forever.</p>
+          <div class="stat-grid">
+            <div class="stat">
+              <p class="stat-value">${metrics.totalCheckbacks}</p>
+              <p class="stat-label">phone-free early opens</p>
+            </div>
+            <div class="stat">
+              <p class="stat-value">${metrics.totalEarlyStops}</p>
+              <p class="stat-label">timers stopped early</p>
+            </div>
+            <div class="stat">
+              <p class="stat-value">${metrics.totalRedos}</p>
+              <p class="stat-label">step redos</p>
+            </div>
+            <div class="stat">
+              <p class="stat-value">${
+                pulls
+                  ? pulls.improving
+                    ? "Easing"
+                    : "Watching"
+                  : "—"
+              }</p>
+              <p class="stat-label">early-open trend</p>
+            </div>
+          </div>
+          <p class="field-label" style="margin-top:1rem">Phone-free early opens per day</p>
+          ${barChartSvg(checkbackSeries, { barColor: "#e8b4b8" })}
+          ${
+            pulls
+              ? pulls.improving
+                ? `<p class="trend is-up">Early opens are trending down. The urge is quieter.</p>`
+                : `<p class="trend">Early opens aren’t down yet. Noticing them is already the work.</p>`
+              : ""
+          }
         </section>
 
         ${pilatesHtml}
@@ -178,7 +235,7 @@ export function renderProgress(root, { profile, settings }) {
         <section class="panel-card">
           <p class="eyebrow">Focus minutes per day</p>
           <h3>Time you actually stayed</h3>
-          <p class="field-hint">Only timer-recorded minutes count here — that’s what makes it trustworthy.</p>
+          <p class="field-hint">Only timer-recorded minutes — trustworthy on purpose.</p>
           ${barChartSvg(focusSeries)}
         </section>
 
@@ -191,14 +248,16 @@ export function renderProgress(root, { profile, settings }) {
         <section class="panel-card">
           <p class="eyebrow">Reflection depth</p>
           <h3>Words in your evening check-in</h3>
-          <p class="field-hint">More words usually means more noticing. Watch this grow as the questions get easier to answer.</p>
+          <p class="field-hint">More words usually means more noticing.</p>
           ${barChartSvg(wordSeries, { barColor: "#c9a1e0" })}
         </section>
 
         <section class="panel-card">
-          <p class="eyebrow">The only rule</p>
-          <h3>Returns, not streaks</h3>
-          <p class="field-hint">Missed days don’t erase anything here. The chart keeps every minute you ever recorded. If you drift — you return. That’s the whole practice.</p>
+          <p class="eyebrow">Where to look</p>
+          <h3>Today · Journal · Progress</h3>
+          <p class="field-hint"><strong>Today</strong> — do the practices (tap a finished step to redo just that one).<br>
+          <strong>Journal</strong> — calendar of what you wrote and recorded each day.<br>
+          <strong>Progress</strong> — this dashboard: graphs + plain-language “how it’s going.”</p>
         </section>
       `;
     })

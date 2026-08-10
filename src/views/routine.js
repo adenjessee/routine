@@ -21,6 +21,7 @@ import { uploadProofPhoto, signPhotoUrls } from "../lib/photos.js";
 import { playStepChime, playDayChime, playTimerDone } from "../lib/sound.js";
 import { celebrate, bunnySvg } from "../lib/bunny.js";
 import { wordCount, formatClock, formatMinutes } from "../lib/text.js";
+import { redoStepState, softResetDayState } from "../lib/step-reset.js";
 
 export function renderRoutine(root, {
   profile,
@@ -43,6 +44,8 @@ export function renderRoutine(root, {
   let tickHandle = null;
   let pauseHandle = null;
   let recordingTimer = false;
+  /** Completed step ids currently expanded for review / redo. */
+  let expandedDone = new Set();
 
   function isPhoneAwayRunning() {
     if (!activeTimer) return false;
@@ -660,21 +663,39 @@ export function renderRoutine(root, {
     stepsRoot.innerHTML = STEPS.map((step, index) => {
       const done = Boolean(state.completed[step.id]);
       const active = index === activeIndex;
-      const locked = index > activeIndex;
+      const locked = !done && index > activeIndex;
+      const expanded = active || (done && expandedDone.has(step.id));
       const status = done ? "Done" : active ? "Now" : "Later";
+      const redoCount = Number(state.answers?.stepRedos?.[step.id] || 0);
       return `
         <li class="step ${done ? "is-done" : ""} ${active ? "is-active" : ""} ${
           locked ? "is-locked" : ""
         }" data-step="${step.id}">
-          <div class="step-header">
+          <button type="button" class="step-header" data-toggle-step="${step.id}" ${
+            done || active ? "" : "disabled"
+          }>
             <span class="step-index">${done ? "✓" : step.number}</span>
             <span class="step-title-wrap">
               <p class="step-phase">${step.phase}</p>
               <p class="step-title">${step.title}</p>
             </span>
-            <span class="step-status">${status}</span>
-          </div>
-          ${active ? `<div class="step-body">${renderStepBody(step)}</div>` : ""}
+            <span class="step-status">${status}${
+              redoCount ? ` · ${redoCount} redo${redoCount === 1 ? "" : "s"}` : ""
+            }</span>
+          </button>
+          ${
+            active
+              ? `<div class="step-body">${renderStepBody(step)}</div>`
+              : expanded && done
+                ? `<div class="step-body redo-body">
+                    <p class="field-hint">Mistakes are allowed. Redo clears this step’s checks and editable answers so you can try again.</p>
+                    <p class="field-hint"><strong>Kept forever:</strong> timer minutes, phone-free early opens, photos, and how many times you redid a step.</p>
+                    <button type="button" class="btn btn-ghost" data-redo-step="${step.id}">
+                      Redo this practice
+                    </button>
+                  </div>`
+                : ""
+          }
         </li>`;
     }).join("");
 
@@ -764,6 +785,33 @@ export function renderRoutine(root, {
   }
 
   function bindStepEvents() {
+    root.querySelectorAll("[data-toggle-step]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const stepId = btn.getAttribute("data-toggle-step");
+        if (!state.completed[stepId]) return;
+        if (expandedDone.has(stepId)) expandedDone.delete(stepId);
+        else expandedDone.add(stepId);
+        paint();
+      });
+    });
+
+    root.querySelectorAll("[data-redo-step]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const stepId = btn.getAttribute("data-redo-step");
+        const step = STEPS.find((s) => s.id === stepId);
+        const ok = window.confirm(
+          `Redo “${step?.title || "this practice"}”?\n\nClears this step’s checks and typed answers.\nKeeps: recorded timer time, phone-free early opens, photos, and counts this redo as a return.`
+        );
+        if (!ok) return;
+        state = redoStepState(state, stepId);
+        expandedDone.delete(stepId);
+        persist();
+        updateSyncHint("Step reopened — a redo is still a return.");
+        paint();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+    });
+
     root.querySelectorAll("[data-complete]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const stepId = btn.getAttribute("data-complete");
@@ -783,6 +831,7 @@ export function renderRoutine(root, {
         }
 
         state.completed = { ...state.completed, [stepId]: true };
+        expandedDone.delete(stepId);
         persist();
         if (isDayComplete()) {
           playDayChime();
@@ -950,16 +999,17 @@ export function renderRoutine(root, {
     </main>
 
     <footer class="footer" id="routine-footer" hidden>
-      <button type="button" class="text-btn" id="reset-btn">Start fresh for today</button>
+      <button type="button" class="text-btn" id="reset-btn">Reset today’s checks</button>
     </footer>
 
     <dialog class="modal" id="reset-dialog">
       <form method="dialog" class="modal-card">
-        <h3>Start fresh?</h3>
-        <p>This clears today’s checks and notes. Recorded timer minutes stay — they happened.</p>
+        <h3>Reset today’s checks?</h3>
+        <p>Unchecks all steps and clears editable answers. Tip: to fix one mistake, tap a finished step → Redo this practice.</p>
+        <p class="field-hint"><strong>Always kept:</strong> timer minutes, phone-free early opens, photos, redo counts, and journal notes.</p>
         <div class="modal-actions">
           <button value="cancel" class="btn btn-ghost">Keep going</button>
-          <button value="confirm" class="btn btn-primary">Reset day</button>
+          <button value="confirm" class="btn btn-primary">Reset checks</button>
         </div>
       </form>
     </dialog>
@@ -986,10 +1036,11 @@ export function renderRoutine(root, {
 
   root.querySelector("#reset-dialog").addEventListener("close", async (event) => {
     if (event.target.returnValue !== "confirm") return;
-    const keepPhotos = state.photos;
-    state = { ...emptyEntry(todayKey()), photos: keepPhotos };
+    state = softResetDayState(state, { keepNotes: true, keepPhotos: true });
+    expandedDone = new Set();
     await upsertEntry(profile.id, state);
     onEntryChange?.(state);
+    updateSyncHint("Checks cleared — recorded time and urges still count.");
     paint();
     window.scrollTo({ top: 0, behavior: "smooth" });
   });
